@@ -27,7 +27,11 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #head{top:8px;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));display:flex;gap:6px;align-items:center;padding:6px 8px;border-top:4px solid var(--lilac)}
 #brand{font-weight:800;color:var(--accent);white-space:nowrap}
 #who{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted)}
-#rail{left:max(16px,env(safe-area-inset-left,0px));top:72px;bottom:12px;width:90px;display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:2px;padding:4px;overflow-y:auto}
+#rail{left:max(16px,env(safe-area-inset-left,0px));top:72px;width:56px;display:grid;gap:2px;padding:4px;max-height:calc(100% - 84px);overflow-y:auto}
+#fly{display:flex;flex-wrap:wrap;gap:2px;padding:4px;max-width:200px;z-index:5;position:fixed}
+.grp{position:relative}
+.grp::after{content:"";position:absolute;right:4px;bottom:4px;border-style:solid;border-width:0 0 6px 6px;border-color:transparent transparent var(--muted) transparent}
+.grp[aria-pressed="true"]::after{border-bottom-color:#fff}
 #opts{left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:4px;align-items:center;padding:5px 8px;width:max-content;max-width:calc(100% - 240px);overflow-x:auto}
 .sw{width:26px;height:26px;min-height:26px;border-radius:50%;padding:0;border:2px solid #fff;flex:none}
 .sw[aria-pressed="true"]{box-shadow:0 0 0 3px var(--accent)}
@@ -56,7 +60,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #brand{display:none}
 #head{left:6px;right:6px;gap:2px}
 #head .ic{width:34px}
-#rail{top:auto;left:6px;right:6px;bottom:6px;width:auto;display:flex;overflow-x:auto}
+#rail{top:auto;left:6px;right:6px;bottom:6px;width:auto;display:flex;overflow-x:auto;max-height:none}
+#fly{max-width:calc(100% - 12px)}
 #opts{bottom:64px;max-width:calc(100% - 28px)}
 #panel{right:6px;left:6px;width:auto;max-width:none;top:64px;max-height:calc(100% - 190px)}
 }
@@ -67,6 +72,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 <canvas id="c" aria-label="Papan putih"></canvas>
 <header id="head" class="box"><span id="brand">DALE EduHub</span><span id="who"></span><span id="headbtns" style="display:contents"></span></header>
 <nav id="rail" class="box" aria-label="Alat"></nav>
+<div id="fly" class="box" hidden></div>
 <div id="opts" class="box" aria-label="Warna dan tindakan"></div>
 <aside id="panel" class="box" hidden></aside>
 <textarea id="ed" hidden aria-label="Teks"></textarea>
@@ -223,7 +229,7 @@ function p2pStore(room,isHost){
 
 const $=id=>document.getElementById(id);
 const cv=$('c'),g=cv.getContext('2d');
-const items=new Map(),pending=new Map(),imgs=new Map(),mine=[];
+const items=new Map(),pending=new Map(),imgs=new Map(),mine=[],redoStack=[];
 let store=null,unsub=null,readOnly=false,tool='pen',color='#7d55b5',size=4,view={x:0,y:0,z:1},sel=null,draft=null,drag=null,peers=[],compass=null;
 const CM=40;
 const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -232,26 +238,69 @@ function h(tag,props={},...kids){const e=document.createElement(tag);for(const k
 let msgT;function say(t,keep){const m=$('msg');m.textContent=t;m.hidden=!t;clearTimeout(msgT);if(t&&!keep)msgT=setTimeout(()=>m.hidden=true,4500)}
 
 /* ---------- icons (symbols only; names live in tooltips) ---------- */
-const P={select:'M5 3l14 8-6 2-3 6z',hand:'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3',pen:'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3',marker:'M9 15l-3 3v2h5l2-2M9 15l7-11 5 4-8 10zM14 21h7',erase:'M8 20h12M4 15l9-10 7 6-8 9H8zM8 11l7 6',line:'M5 19L19 5',arrow:'M5 19L19 5M10 5h9v9',text:'M5 6V4h14v2M12 4v16M9 20h6',note:'M4 4h16v11l-5 5H4zM15 20v-5h5',shapes:'M4 4h8v8H4zM16 21a5 5 0 100-10 5 5 0 000 10z',math:'M5 3h14v18H5zM8 6h8v3H8zM8 13h1M12 13h1M16 13h0M8 17h1M12 17h1M16 17h0',geo:'M3 20h18L3 4zM7 16h5L7 11z',paper:'M4 4h16v16H4zM4 9h16M4 15h16M9 4v16M15 4v16',code:'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',add:'M6 3h9l4 4v14H6zM12 10v7M8.5 13.5h7',undo:'M9 5L4 10l5 5M4 10h10a6 6 0 010 12h-3',trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6',users:'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M17 4a4 4 0 010 7M18 14a7 7 0 014 7',plus:'M12 5v14M5 12h14',minus:'M5 12h14',fit:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',save:'M12 3v12M7 10l5 5 5-5M4 20h16',close:'M6 6l12 12M18 6L6 18',rect:'M4 6h16v12H4z',ellipse:'M12 20a9 8 0 100-16 9 8 0 000 16z',tri:'M12 4l9 16H3z',diamond:'M12 3l9 9-9 9-9-9z',para:'M7 6h15l-5 12H2z',term:'M8 7h8a5 5 0 010 10H8A5 5 0 018 7z',ruler:'M3 8h18v8H3zM7 8v4M11 8v3M15 8v4M19 8v3',protractor:'M3 17a9 9 0 0118 0zM12 17V8M12 17l6-6',set45:'M4 4v16h16zM8 13v3h3z',set30:'M6 3v18h13zM9 15v3h3z',compass:'M12 5a2 2 0 100-4 2 2 0 000 4zM11 5L6 21M13 5l5 16M8 15h8',axes:'M12 3v18M3 12h18M5 18C9 18 11 6 19 5'};
+const P={redo:'M15 5l5 5-5 5M20 10H10a6 6 0 000 12h3',laser:'M10 12a2 2 0 104 0 2 2 0 10-4 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1',select:'M5 3l14 8-6 2-3 6z',hand:'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3',pen:'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3',marker:'M9 15l-3 3v2h5l2-2M9 15l7-11 5 4-8 10zM14 21h7',erase:'M8 20h12M4 15l9-10 7 6-8 9H8zM8 11l7 6',line:'M5 19L19 5',arrow:'M5 19L19 5M10 5h9v9',text:'M5 6V4h14v2M12 4v16M9 20h6',note:'M4 4h16v11l-5 5H4zM15 20v-5h5',shapes:'M4 4h8v8H4zM16 21a5 5 0 100-10 5 5 0 000 10z',math:'M5 3h14v18H5zM8 6h8v3H8zM8 13h1M12 13h1M16 13h0M8 17h1M12 17h1M16 17h0',geo:'M3 20h18L3 4zM7 16h5L7 11z',paper:'M4 4h16v16H4zM4 9h16M4 15h16M9 4v16M15 4v16',code:'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',add:'M6 3h9l4 4v14H6zM12 10v7M8.5 13.5h7',undo:'M9 5L4 10l5 5M4 10h10a6 6 0 010 12h-3',trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6',users:'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M17 4a4 4 0 010 7M18 14a7 7 0 014 7',plus:'M12 5v14M5 12h14',minus:'M5 12h14',fit:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',save:'M12 3v12M7 10l5 5 5-5M4 20h16',close:'M6 6l12 12M18 6L6 18',rect:'M4 6h16v12H4z',ellipse:'M12 20a9 8 0 100-16 9 8 0 000 16z',tri:'M12 4l9 16H3z',diamond:'M12 3l9 9-9 9-9-9z',para:'M7 6h15l-5 12H2z',term:'M8 7h8a5 5 0 010 10H8A5 5 0 018 7z',ruler:'M3 8h18v8H3zM7 8v4M11 8v3M15 8v4M19 8v3',protractor:'M3 17a9 9 0 0118 0zM12 17V8M12 17l6-6',set45:'M4 4v16h16zM8 13v3h3z',set30:'M6 3v18h13zM9 15v3h3z',compass:'M12 5a2 2 0 100-4 2 2 0 000 4zM11 5L6 21M13 5l5 16M8 15h8',axes:'M12 3v18M3 12h18M5 18C9 18 11 6 19 5'};
 const svg=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','i');s.setAttribute('aria-hidden','true');const p=document.createElementNS(s.namespaceURI,'path');p.setAttribute('d',P[n]);s.append(p);return s};
 const ib=(icon,label,fn,cls='ic')=>h('button',{type:'button',className:cls,title:label,'aria-label':label,onclick:fn},P[icon]?svg(icon):icon);
 
-const rail=$('rail'),tb={};
-const addTool=(k,label,icon=k)=>rail.append(tb[k]=ib(icon,label,()=>{closePanel();setTool(k)}));
-addTool('select','Pilih / alih');addTool('hand','Gerak papan');addTool('pen','Pen');addTool('marker','Highlight');addTool('erase','Pemadam');addTool('line','Garisan');addTool('arrow','Anak panah');addTool('text','Teks');addTool('note','Nota lekat');
-const addPanel=(k,label,icon,fn)=>rail.append(tb['p_'+k]=ib(icon,label,()=>panel===k?closePanel():fn()));
-addPanel('shapes','Bentuk dan carta alir','shapes',shapesPanel);addPanel('geo','Alat geometri','geo',geoPanel);addPanel('calc','Kalkulator dan graf fungsi','math',calcPanel);addPanel('paper','Kertas graf dan latar','paper',paperPanel);addPanel('code','Kod (Python / JavaScript)','code',()=>codePanel());addPanel('jp','Bahasa Jepun','あ',jpPanel);
+const rail=$('rail'),fly=$('fly'),tb={};
+/* tools are grouped by purpose; pressing a group opens its flyout, the group icon shows the last one used */
+const T=(key,label)=>({kind:'tool',key,label,icon:key});
+const PN=(key,label,icon,fn)=>({kind:'panel',key,label,icon,fn});
+const GROUPS=[
+ {label:'Pilih, gerak dan laser',m:[T('select','Pilih / alih'),T('hand','Gerak papan'),T('laser','Laser pointer (tunjuk di skrin semua orang)')]},
+ {label:'Lukis',m:[T('pen','Pen'),T('marker','Highlight'),T('erase','Pemadam')]},
+ {label:'Garisan dan bentuk',m:[T('line','Garisan'),T('arrow','Anak panah'),T('rect','Segi empat'),T('ellipse','Bulatan / elips'),T('tri','Segi tiga'),T('diamond','Rombus / keputusan'),T('para','Input / output'),T('term','Mula / tamat')]},
+ {label:'Teks dan nota',m:[T('text','Teks'),T('note','Nota lekat')]},
+ {label:'Matematik',icon:'math',m:[PN('calc','Kalkulator dan graf fungsi','math',()=>calcPanel()),PN('geo','Alat geometri','geo',()=>geoPanel()),PN('paper','Kertas graf dan latar','paper',()=>paperPanel())]},
+ {label:'Kod dan Jepun',icon:'code',m:[PN('code','Kod (Python / JavaScript)','code',()=>codePanel()),PN('jp','Bahasa Jepun','あ',()=>jpPanel())]}
+];
+let flyG=null;
+const iconNode=n=>P[n]?svg(n):document.createTextNode(n);
+function closeFly(){fly.hidden=true;flyG=null}
+function pick(m){closeFly();if(m.kind==='tool'){closePanel();setTool(m.key)}else if(panel===m.key)closePanel();else m.fn()}
+function openFly(g){if(flyG===g)return closeFly();flyG=g;fly.replaceChildren(...g.m.map(m=>{const b=ib(m.icon,m.label,()=>pick(m));b.setAttribute('aria-pressed',m.kind==='tool'?m.key===tool:m.key===panel);return b}));fly.hidden=false;
+ const r=g.btn.getBoundingClientRect();
+ if(innerWidth<=640){fly.style.left='6px';fly.style.top='auto';fly.style.bottom=(innerHeight-r.top+8)+'px'}else{fly.style.left=(r.right+8)+'px';fly.style.bottom='auto';fly.style.top=Math.max(8,Math.min(r.top,innerHeight-fly.offsetHeight-8))+'px'}}
+GROUPS.forEach(g=>{g.cur=g.m[0];g.btn=ib(g.icon||g.cur.icon,g.label,()=>openFly(g),'ic grp');rail.append(g.btn)});
+document.addEventListener('pointerdown',e=>{if(!fly.hidden&&!fly.contains(e.target)&&!rail.contains(e.target))closeFly()},true);
 const addB=ib('add','Tambah PDF atau gambar',()=>$('file').click(),'ic primary');rail.append(addB);
 
 const COLORS=[['#2e2142','Hitam'],['#7d55b5','Lilac'],['#2563c9','Biru'],['#d33a4a','Merah'],['#1c8a5a','Hijau'],['#e8a100','Kuning'],['#e0529c','Pink']];
 const sws=COLORS.map(([c,n])=>{const b=h('button',{className:'sw',title:n,'aria-label':n,onclick:()=>{color=c;const it=items.get(sel);if(it&&it.c)put(sel,{...it,c});mark()}});b.style.background=c;b.dataset.c=c;return b});
 const sizeB=ib('●','Tebal garisan',()=>{size=size===2?4:size===4?9:2;sizeB.style.fontSize=(8+size*2)+'px'});
-const undoB=ib('undo','Undo',undo),delB=ib('trash','Buang item dipilih',()=>{if(sel){remove(sel);sel=null;mark()}});
-$('opts').append(...sws,sizeB,undoB,delB);
-$('headbtns').append(ib('minus','Zum keluar',()=>zoom(view.z/1.25,innerWidth/2,cv.clientHeight/2)),ib('fit','Muat semua',fit),ib('plus','Zum masuk',()=>zoom(view.z*1.25,innerWidth/2,cv.clientHeight/2)),ib('save','Eksport PDF / PNG',()=>panel==='export'?closePanel():exportPanel()),ib('users','Pelajar dan link',studentsPanel));
+const undoB=ib('undo','Undo (ketuk 2 jari)',undo),redoB=ib('redo','Redo (ketuk 3 jari)',redo),delB=ib('trash','Buang item dipilih',()=>{if(sel){remove(sel);sel=null;mark()}});
+let palm=ls.get('dale.palm');if(!['auto','pen','off'].includes(palm))palm='auto';
+const PALM={auto:['✋','Palm rejection: Auto. Sentuhan terkecil dianggap stylus, tapak tangan diabaikan'],pen:['✒','Palm rejection: Pen sahaja. Jari hanya gerak dan zum papan'],off:['☝','Palm rejection: Mati. Semua sentuhan melukis']};
+const palmB=h('button',{type:'button',className:'ic',onclick:()=>panel==='palm'?closePanel():palmPanel()});
+function palmUI(){palmB.textContent=PALM[palm][0];palmB.title=palmB.ariaLabel=PALM[palm][1];palmB.setAttribute('aria-pressed',palm!=='off')}palmUI();
+$('opts').append(...sws,sizeB,palmB,undoB,redoB,delB);
+$('headbtns').append(ib('minus','Zum keluar',()=>zoom(view.z/1.25,innerWidth/2,cv.clientHeight/2)),ib('fit','Muat semua',fit),ib('plus','Zum masuk',()=>zoom(view.z*1.25,innerWidth/2,cv.clientHeight/2)),ib('save','Eksport PDF / PNG',()=>panel==='export'?closePanel():exportPanel()),ib('users','Pelajar dan link',studentsPanel),ib('?','Pintasan papan kekunci (?)',()=>panel==='kbd'?closePanel():kbdHelp()));
 
-function mark(){for(const k in tb)tb[k].setAttribute('aria-pressed',k===tool||k==='p_'+panel);sws.forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===color));delB.disabled=!sel||readOnly;draw()}
-function setTool(t){commitText();tool=t;compass=null;if(t!=='select')sel=null;cv.style.cursor=t==='hand'?'grab':t==='select'?'default':'crosshair';mark()}
+function mark(){for(const g of GROUPS){const on=g.m.find(m=>m.kind==='tool'?m.key===tool:m.key===panel);if(on&&!g.icon&&g.cur!==on){g.cur=on;g.btn.replaceChildren(iconNode(on.icon))}g.btn.setAttribute('aria-pressed',!!on)}
+ sws.forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===color));delB.disabled=!sel||readOnly;draw()}
+function setTool(t){commitText();if(lasing&&t!=='laser'){lasing=false;cur=null;beat()}tool=t;compass=null;if(t!=='select')sel=null;cv.style.cursor=t==='hand'?'grab':t==='select'?'default':'crosshair';mark()}
+
+/* ---------- palm rejection panel + stylus training ---------- */
+function palmPanel(){
+ const set=m=>{palm=m;ls.set('dale.palm',m);palmUI();palmPanel()};
+ const gestB=h('button',{'aria-pressed':gest,onclick:()=>{gest=!gest;ls.set('dale.gest',gest?'on':'off');palmPanel()}},'👆 Isyarat jari: cubit = zum, ketuk 2 jari = undo, ketuk 3 jari = redo');
+ const modes=h('div',{className:'grid'},...[['auto','✋ Auto (stylus cakera)'],['pen','✒ Pen sahaja (jari hanya gerak/zum)'],['off','☝ Mati (semua sentuhan melukis)']].map(([m,l])=>h('button',{'aria-pressed':palm===m,onclick:()=>set(m)},l)));
+ const tip=+ls.get('dale.tip')||0,cut=+ls.get('dale.cut')||0;
+ const info=h('p',{className:'hint'},tip?'Stylus dilatih: kira-kira '+Math.round(tip)+' px. Sentuhan lebih besar daripada '+Math.round(cut||tip*1.9)+' px diabaikan.':'Stylus belum dilatih. Sentuhan lebih besar daripada 110 px diabaikan.');
+ const pad=h('canvas',{id:'pad'}),out=h('div',{className:'hint',id:'padout'},'Latih: conteng 5 kali di kotak ini dengan stylus sahaja. Kemudian (pilihan) letak tapak tangan seperti biasa menulis dan conteng lagi.');
+ pad.style.cssText='width:100%;height:150px;border:2px dashed var(--lilac);border-radius:10px;touch-action:none;background:#fff;display:block;box-sizing:border-box';
+ const tips=[],palms=[],act=new Map();let last=0;
+ const med=a=>{const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]};
+ const paint=()=>{const c=pad.getContext('2d'),r=devicePixelRatio||1;c.setTransform(r,0,0,r,0,0);c.clearRect(0,0,pad.clientWidth,pad.clientHeight);c.strokeStyle='#7d55b5';c.lineWidth=2;c.font='12px system-ui';c.fillStyle='#2e2142';for(const[x,y,s]of act.values()){c.beginPath();c.arc(x,y,Math.max(3,s/2),0,7);c.stroke();c.fillText(Math.round(s)+' px',x+s/2+4,y)}
+  out.textContent=(last>1?'Sentuhan terakhir: '+Math.round(last)+' px. ':act.size||tips.length?'Peranti ini tidak melaporkan saiz sentuhan; peraturan "sentuhan pertama" digunakan. ':'')+'Stylus: '+Math.min(5,tips.length)+'/5'+(tips.length?' (≈'+Math.round(med(tips))+' px)':'')+(palms.length?' · Tapak tangan ≈'+Math.round(med(palms))+' px':'')};
+ pad.onpointerdown=e=>{try{pad.setPointerCapture(e.pointerId)}catch(_){}const s=known(e),r=pad.getBoundingClientRect();act.set(e.pointerId,[e.clientX-r.left,e.clientY-r.top,s]);last=s;
+  if(act.size===1){if(s)tips.push(s)}else{const v=[...act.values()].map(a=>a[2]).filter(Boolean);if(v.length>1&&Math.max(...v)>Math.min(...v)*1.4)palms.push(Math.max(...v))}paint()};
+ pad.onpointermove=e=>{const a=act.get(e.pointerId);if(a){const r=pad.getBoundingClientRect();a[0]=e.clientX-r.left;a[1]=e.clientY-r.top;paint()}};
+ pad.onpointerup=pad.onpointercancel=e=>{act.delete(e.pointerId);paint()};
+ const save=h('button',{className:'primary',onclick:()=>{if(tips.length<3)return say('Conteng sekurang-kurangnya 3 kali dengan stylus.');const t=med(tips),p=palms.length?med(palms):0,c=p?Math.min(t*2.2,Math.max(t*1.3,Math.sqrt(t*p))):t*1.9;ls.set('dale.tip',String(t));ls.set('dale.cut',String(Math.round(c)));say('Disimpan. Pilih ✋ Auto untuk guna.');palmPanel()}},'Simpan latihan');
+ const reset=h('button',{onclick:()=>{ls.set('dale.tip','');ls.set('dale.cut','');palmPanel()}},'Reset');
+ openPanel('palm','Palm rejection',gestB,modes,info,h('b',{},'Latih stylus'),pad,out,h('div',{className:'row'},save,reset));
+ requestAnimationFrame(()=>{const r=devicePixelRatio||1;pad.width=pad.clientWidth*r;pad.height=pad.clientHeight*r;paint()})}
 
 /* ---------- panels ---------- */
 let panel=null;
@@ -336,8 +385,14 @@ function studentsPanel(){
   ...(mode==='fb'?[h('div',{className:'row'},url,h('button',{className:'primary',title:'Simpan URL',onclick:saveUrl},'✓')),h('p',{className:'hint'},dbUrl?'URL disimpan. Pelajar masuk tanpa login dan papan kekal walaupun cikgu offline.':'Tampal URL Realtime Database. Sebelum itu, papan hanya disimpan dalam browser ini.')]
    :[h('p',{className:'hint'},'Tiada setup database. Buka papan pelajar (→) dan biarkan tab ini terbuka semasa kelas. Papan disimpan dalam browser ini. Untuk beberapa pelajar serentak, buka setiap papan dalam tab berasingan.')]),
   h('p',{className:'hint'},'Selepas tukar cara sambungan, salin semula link pelajar. Isi papan tidak dipindahkan antara dua cara ini.')];
- openPanel('users','Pelajar',h('div',{className:'row'},name,ib('plus','Tambah pelajar',add,'ic primary')),...rows,
-  ...(inClaude?[h('p',{className:'hint'},'Versi ini perlukan log masuk Claude. Untuk link pelajar tanpa login, guna fail website DALE.')]:online),
+ const here=room!=='utama'&&!students().some(x=>x.id===room)&&!inClaude;
+ const saveHere=here?[h('div',{className:'row'},h('button',{className:'primary',onclick:()=>{const l=students();l.push({id:room,n:nameHint||room});ls.set('dale.students',JSON.stringify(l));studentsPanel()}},'★ Simpan papan ini ke senarai'))]:[];
+ const paste=h('input',{placeholder:'Tampal link pelajar','aria-label':'Tampal link pelajar'});
+ const addLink=()=>{try{const q=new URLSearchParams(new URL(paste.value.trim()).hash.slice(1)),id=(q.get('r')||'').replace(/[^\w-]/g,'').slice(0,60);if(!id)throw 0;const l=students();if(!l.some(x=>x.id===id)){l.push({id,n:(q.get('n')||id).slice(0,30)});ls.set('dale.students',JSON.stringify(l))}studentsPanel()}catch(e){say('Link tidak sah.')}};
+ paste.onkeydown=e=>{if(e.key==='Enter')addLink()};
+ const links=[h('b',{},'Simpan senarai link'),h('div',{className:'row'},paste,ib('plus','Tambah link ke senarai',addLink)),h('div',{className:'row'},h('button',{onclick:()=>copy(students().map(s=>s.n+' - '+linkFor(s)).join('\n'))},'⧉ Salin semua link')),h('p',{className:'hint'},'Link yang sama sentiasa membuka papan pelajar yang sama, jadi kerja kelas lepas masih ada. Simpan salinan senarai link di tempat selamat kalau anda tukar browser.')];
+ openPanel('users','Pelajar',h('div',{className:'row'},name,ib('plus','Tambah pelajar',add,'ic primary')),...rows,...saveHere,
+  ...(inClaude?[h('p',{className:'hint'},'Versi ini perlukan log masuk Claude. Untuk link pelajar tanpa login, guna fail website DALE.')]:[...online,...links]),
   h('div',{className:'row'},h('button',{onclick:()=>{ls.set('dale.name','');askName(true)}},'✎ Tukar nama saya')))}
 
 /* ---------- names ---------- */
@@ -353,15 +408,16 @@ function title(){const s=students().find(x=>x.id===room);const board=s?.n||nameH
 const chain=new Map();
 function persist(id){const st=store,prev=chain.get(id)||Promise.resolve();chain.set(id,prev.then(async()=>{const v=pending.get(id);if(v===undefined||st!==store)return;await st.put(id,v);if(pending.get(id)===v)pending.delete(id)}).catch(fail))}
 function fail(e){if(e?.code==='denied'||e?.code==='invalid_argument'){say('Tiada kebenaran menyimpan. Semak Rules Firebase atau akses papan.',true)}else if(e?.code==='quota_exceeded')say('Ruang simpanan penuh. Buang beberapa PDF.',true);else{say('Gagal menyimpan. Akan cuba semula.');setTimeout(()=>{for(const id of pending.keys())persist(id)},4000)}}
-function put(id,v,noUndo){if(readOnly||!store)return;if(!noUndo)mine.push([id,items.get(id)||null]);items.set(id,v);pending.set(id,v);persist(id);draw()}
-function remove(id,noUndo){if(readOnly||!items.has(id))return;if(!noUndo)mine.push([id,items.get(id)]);items.delete(id);pending.set(id,null);persist(id);draw()}
-function undo(){const u=mine.pop();if(!u)return;u[1]?put(u[0],u[1],true):remove(u[0],true);sel=null;mark()}
-let cur=null,lastSent=0,sendT=0;
-function beat(){if(!store)return;lastSent=Date.now();const p={name:myName||'Tetamu',col:color};if(cur)p.cur=cur;store.presence(p)}
+function put(id,v,noUndo){if(readOnly||!store)return;if(!noUndo){mine.push([id,items.get(id)||null]);redoStack.length=0}items.set(id,v);pending.set(id,v);persist(id);draw()}
+function remove(id,noUndo){if(readOnly||!items.has(id))return;if(!noUndo){mine.push([id,items.get(id)]);redoStack.length=0}items.delete(id);pending.set(id,null);persist(id);draw()}
+function undo(){const u=mine.pop();if(!u)return false;redoStack.push([u[0],items.get(u[0])||null]);u[1]?put(u[0],u[1],true):remove(u[0],true);sel=null;mark();return true}
+function redo(){const u=redoStack.pop();if(!u)return false;mine.push([u[0],items.get(u[0])||null]);u[1]?put(u[0],u[1],true):remove(u[0],true);sel=null;mark();return true}
+let cur=null,lastSent=0,sendT=0,lasing=false;
+function beat(){if(!store)return;lastSent=Date.now();const p={name:myName||'Tetamu',col:color};if(cur)p.cur=cur;if(lasing&&cur)p.las=1;store.presence(p)}
 function moved(x,y){cur=[Math.round(x),Math.round(y)];const wait=(store?.kind==='firebase'?300:60)-(Date.now()-lastSent);clearTimeout(sendT);if(wait<=0)beat();else sendT=setTimeout(beat,wait)}
 setInterval(beat,8000);
 let gen=0;
-async function connect(){const my=++gen;unsub?.();unsub=null;store=null;items.clear();pending.clear();chain.clear();imgs.clear();mine.length=0;peers=[];sel=null;status='…';title();draw();
+async function connect(){const my=++gen;unsub?.();unsub=null;store=null;items.clear();pending.clear();chain.clear();imgs.clear();mine.length=0;redoStack.length=0;peers=[];sel=null;status='…';title();draw();
  let st=null;const isHost=students().some(x=>x.id===room);
  if(!window.claude?.use&&mode==='p2p'&&(room!=='utama')){try{if(!window.Peer)await loadScript('https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js');st=p2pStore(room,isHost)}catch(e){if(my!==gen)return;status='🔴';title();return say('Modul sambungan gagal dimuatkan. Semak internet dan muat semula.',true)}}
  else if(dbUrl)st=firebaseStore(dbUrl,room);
@@ -499,7 +555,21 @@ function render(){raf=0;const r=devicePixelRatio||1,W=cv.clientWidth,H=cv.client
   if(INSTR.includes(s.t)){const q=handles(s);g.beginPath();g.arc(...q.rot,k*.7,0,7);g.fill();g.fillRect(q.size[0]-k/2,q.size[1]-k/2,k,k);g.font=14/view.z+'px '+FONT;g.fillText(Math.round(((-(s.a||0)*180/Math.PI)%360+360)%360)+'°',q.rot[0]+k,q.rot[1])}
   else{const[x,y,w,ht]=bounds(s);g.strokeRect(x-4,y-4,w+8,ht+8);if(resizable(s))g.fillRect(x+w+4-k/2,y+ht+4-k/2,k,k)}}
  g.setTransform(r,0,0,r,0,0);g.font='12px '+FONT;
- for(const p of peers){const u=p.cur;if(!Array.isArray(u))continue;const x=u[0]*view.z+view.x,y=u[1]*view.z+view.y,col=/^#[0-9a-f]{6}$/i.test(p.col)?p.col:'#7d55b5',n=String(p.name||'Tetamu').slice(0,30);g.fillStyle=col;g.beginPath();g.moveTo(x,y);g.lineTo(x+14,y+6);g.lineTo(x+6,y+14);g.fill();g.fillRect(x+10,y+15,g.measureText(n).width+10,18);g.fillStyle='#fff';g.fillText(n,x+15,y+28)}}
+ const now=performance.now();lit=false;
+ for(const p of peers){const u=p.cur;if(!Array.isArray(u))continue;if(p.las){laserFx('p:'+(p.name||''),u[0],u[1],now,String(p.name||'Tetamu').slice(0,30));continue}const x=u[0]*view.z+view.x,y=u[1]*view.z+view.y,col=/^#[0-9a-f]{6}$/i.test(p.col)?p.col:'#7d55b5',n=String(p.name||'Tetamu').slice(0,30);g.fillStyle=col;g.beginPath();g.moveTo(x,y);g.lineTo(x+14,y+6);g.lineTo(x+6,y+14);g.fill();g.fillRect(x+10,y+15,g.measureText(n).width+10,18);g.fillStyle='#fff';g.fillText(n,x+15,y+28)}
+ if(lasing&&cur)laserFx('me',cur[0],cur[1],now,'');
+ for(const[k2,t]of trails)if(t.seen!==now)trails.delete(k2);
+ if(lit)draw()}
+
+/* laser pointer: live only (presence), never saved; dots glide and leave a short fading trail */
+const trails=new Map();let lit=false;
+function laserFx(key,wx,wy,now,label){let t=trails.get(key);if(!t){t={x:wx,y:wy,pts:[]};trails.set(key,t)}
+ t.x+=(wx-t.x)*.4;t.y+=(wy-t.y)*.4;t.seen=now;t.pts.push([t.x,t.y,now]);while(t.pts.length&&now-t.pts[0][2]>450)t.pts.shift();lit=true;
+ const X=v=>v*view.z+view.x,Y=v=>v*view.z+view.y,p=t.pts;g.lineCap='round';
+ for(let i=1;i<p.length;i++){const a=1-(now-p[i][2])/450;g.strokeStyle='rgba(255,45,85,'+(a*.55).toFixed(2)+')';g.lineWidth=2+a*8;g.beginPath();g.moveTo(X(p[i-1][0]),Y(p[i-1][1]));g.lineTo(X(p[i][0]),Y(p[i][1]));g.stroke()}
+ const sx=X(t.x),sy=Y(t.y),gr=g.createRadialGradient(sx,sy,0,sx,sy,22);gr.addColorStop(0,'rgba(255,45,85,.9)');gr.addColorStop(.35,'rgba(255,45,85,.35)');gr.addColorStop(1,'rgba(255,45,85,0)');
+ g.fillStyle=gr;g.beginPath();g.arc(sx,sy,22,0,7);g.fill();g.fillStyle='#fff';g.beginPath();g.arc(sx,sy,3.5,0,7);g.fill();
+ if(label){g.font='12px '+FONT;g.fillStyle='#ff2d55';g.fillText(label,sx+14,sy-12)}}
 
 /* ---------- pointer ---------- */
 const world=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left-view.x)/view.z,(e.clientY-r.top-view.y)/view.z]};
@@ -515,12 +585,25 @@ function hit(x,y,erasing){const m=8/view.z;for(const[id,it]of sorted().reverse()
 function snapEdge(x,y){const lim=14/view.z;for(const it of items.values()){if(!INSTR.includes(it.t)||it.t==='protractor')continue;const p=poly(it).map(q=>toWorld(it,q));for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];if(segDist(x,y,...a,...b)<lim)return[a,b]}}return null}
 function project(x,y,[a,b]){const dx=b[0]-a[0],dy=b[1]-a[1],t=((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy);return[a[0]+t*dx,a[1]+t*dy]}
 function shift(it,dx,dy){return it.t==='pen'?{...it,p:it.p.map((v,i)=>Math.round((v+(i%2?dy:dx))*10)/10)}:{...it,x:it.x+dx,y:it.y+dy}}
-const touches=new Map();let pinch=null;
+const touches=new Map(),ignored=new Set();let pinch=null,activeTouch=null,activeAt=0;
+/* palm rejection for plain (capacitive) styluses that send no pen events:
+   auto = big contacts and any second touch are ignored while a drawing tool is active; pen = fingers only pan and zoom */
+let rejects=0;
+const known=e=>{const v=Math.max(e.width||0,e.height||0);return v>1?v:0}; /* 0 = device does not report contact size */
+function palmCut(){const c=+ls.get('dale.cut');if(c>0)return c;const t=+ls.get('dale.tip');return t>0?t*1.9:110}
+function warn(){if(rejects>=3&&!ls.get('dale.tip')){rejects=0;say('Stylus anda mungkin dikesan sebagai tapak tangan. Tekan ✋ dan guna "Latih stylus".',true)}}
+function palmGate(e){if(e.pointerType!=='touch'||palm==='off'||readOnly||tool==='select'||tool==='hand'||tool==='laser')return'ok';
+ if(palm==='pen')return'pan';
+ if(known(e)>palmCut()){rejects++;warn();return'ignore'}
+ if(activeTouch!==null&&activeTouch!==e.pointerId&&Date.now()-activeAt<20000)return'ignore';
+ return'ok'}
 function zoom(z,cx,cy){z=Math.max(.08,Math.min(5,z));view.x=cx-(cx-view.x)*z/view.z;view.y=cy-(cy-view.y)*z/view.z;view.z=z;draw()}
-cv.onpointerdown=e=>{commitText();cv.setPointerCapture(e.pointerId);touches.set(e.pointerId,[e.clientX,e.clientY]);
+const handleDown=(e,force)=>{commitText();closeFly();const gate=force?'ok':palmGate(e);if(gate==='ignore'){ignored.add(e.pointerId);return}try{cv.setPointerCapture(e.pointerId)}catch(_){}touches.set(e.pointerId,[e.clientX,e.clientY]);if(touches.size>2){touches.delete(e.pointerId);ignored.add(e.pointerId);return}
  if(touches.size===2){const[a,b]=[...touches.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2]};draft=drag=null;return}
  let[x,y]=world(e);
- if(tool==='hand'||e.button===1||readOnly){drag={pan:[e.clientX,e.clientY]};return}
+ if(tool==='laser'){lasing=true;moved(x,y);draw();return}
+ if(tool==='hand'||e.button===1||readOnly||gate==='pan'){drag={pan:[e.clientX,e.clientY]};return}
+ if(e.pointerType==='touch'&&palm==='auto'&&tool!=='select'){activeTouch=e.pointerId;activeAt=Date.now()}
  if(tool==='pen'||tool==='marker'){const edge=snapEdge(x,y);if(edge)[x,y]=project(x,y,edge);draft={t:'pen',p:[x,y],c:color,s2:size,m:tool==='marker',o:Date.now()};drag=edge?{edge}:null}
  else if(['line','arrow',...SHAPES].includes(tool))draft={t:tool,x,y,w:0,h:0,c:color,s2:size,o:Date.now()};
  else if(tool==='compass'){if(!compass){compass={x,y,r:0,a0:0,a1:0};drag={radius:true}}else{const a=Math.atan2(y-compass.y,x-compass.x);compass.a0=compass.a1=a;drag={sweep:a,total:0}}}
@@ -531,7 +614,7 @@ cv.onpointerdown=e=>{commitText();cv.setPointerCapture(e.pointerId);touches.set(
    else{const[a,b,w,ht]=bounds(s);if(Math.hypot(x-a-w-4,y-b-ht-4)<k){drag={id:sel,kind:'size',base:{...s,x:a,y:b,w,h:ht},from:[x,y]};return}}}
   sel=hit(x,y);drag=sel?{id:sel,base:items.get(sel),from:[x,y]}:{pan:[e.clientX,e.clientY]};mark()}
  draw()};
-cv.onpointermove=e=>{let[x,y]=world(e);moved(x,y);
+const handleMove=e=>{if(ignored.has(e.pointerId))return;let[x,y]=world(e);if(tool==='laser'&&e.pointerType==='mouse')lasing=true;moved(x,y);if(lasing)draw();
  if(!touches.has(e.pointerId))return;touches.set(e.pointerId,[e.clientX,e.clientY]);
  if(pinch&&touches.size===2){const[a,b]=[...touches.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];view.x+=m[0]-pinch.m[0];view.y+=m[1]-pinch.m[1];zoom(view.z*d/pinch.d,m[0],m[1]);pinch={d,m};return}
  if(draft){if(draft.t==='pen'){if(drag?.edge){[x,y]=project(x,y,drag.edge);draft.p=[draft.p[0],draft.p[1],x,y]}else{const n=draft.p.length;if(Math.hypot(x-draft.p[n-2],y-draft.p[n-1])*view.z>2)draft.p.push(x,y)}}else{draft.w=x-draft.x;draft.h=y-draft.y}}
@@ -544,11 +627,46 @@ cv.onpointermove=e=>{let[x,y]=world(e);moved(x,y);
     else if(drag.kind==='size'){if(INSTR.includes(b.t)){const[lx]=rot(x-b.x,y-b.y,-(b.a||0));drag.now={...b,w:Math.max(100,Math.min(1600,lx-22))}}else{const w=Math.max(40,b.w+dx);drag.now={...b,w,h:b.t==='image'?w*b.h/b.w:Math.max(30,b.h+dy)}}}
     else drag.now=shift(b,dx,dy)}}}
  draw()};
-cv.onpointerup=cv.onpointercancel=e=>{touches.delete(e.pointerId);if(touches.size<2)pinch=null;
+const handleUp=e=>{if(ignored.delete(e.pointerId))return;if(lasing&&e.pointerType!=='mouse'){lasing=false;cur=null;beat();draw()}if(activeTouch===e.pointerId)activeTouch=null;touches.delete(e.pointerId);if(touches.size<2)pinch=null;
  if(draft){const d=draft;draft=null;if(d.t==='pen'){if(d.p.length<4)d.p.push(d.p[0]+.1,d.p[1]);let p=d.p;while(p.length>3000)p=p.filter((v,i)=>(i>>1)%2===0||i>=p.length-2);d.p=p.map(v=>Math.round(v*10)/10);put(rid(),d)}else if(Math.hypot(d.w,d.h)>5)put(rid(),d)}
  if(compass&&drag?.radius&&compass.r<8)compass=null;
  else if(compass&&drag?.sweep!==undefined){if(Math.abs(drag.total)>.03){put(rid(),{t:'arc',...compass,c:color,s2:size,o:Date.now()});compass=null}}
  if(drag?.now&&items.has(drag.id))put(drag.id,drag.now);drag=null;draw()};
+/* Touch gestures. Contacts that land within 70 ms form one gesture:
+   two fingers pinch = zoom, quick tap with 2 fingers = undo, 3 fingers = redo.
+   One contact that moves alone is the stylus (or a finger) and draws; contacts bigger than the palm limit are dropped first. */
+let gest=ls.get('dale.gest')!=='off',win=null;
+const wantsWindow=e=>e.pointerType==='touch'&&tool!=='laser'&&(gest||(palm==='auto'&&!readOnly&&tool!=='select'&&tool!=='hand'))&&!pinch&&(activeTouch===null||Date.now()-activeAt>=20000);
+const sameId=e=>win&&win.list.some(p=>p.pointerId===e.pointerId);
+const isPalm=e=>palm==='auto'&&!readOnly&&tool!=='select'&&tool!=='hand'&&known(e)>palmCut();
+function endWin(){if(!win)return;clearTimeout(win.lock);clearTimeout(win.tmo);win=null}
+function replay(w,ids){for(const x of w.q)if(ids.includes(x.e.pointerId))(x.t==='move'?handleMove:handleUp)(x.e)}
+function dropRest(w,keep){for(const e of w.list)if(!keep.includes(e)&&!w.ups.has(e.pointerId))ignored.add(e.pointerId)}
+function resolvePen(byMotion){const w=win,pts=w.pts,mv=e=>w.moved.get(e.pointerId)||0;
+ const first=[...pts].sort((a,b)=>byMotion?mv(b)-mv(a):(known(a)||1e9)-(known(b)||1e9))[0];
+ endWin();dropRest(w,[first]);rejects=0;handleDown(first);replay(w,[first.pointerId])}
+function resolvePinch(){const w=win,two=[...w.pts].sort((a,b)=>(w.moved.get(b.pointerId)||0)-(w.moved.get(a.pointerId)||0)).slice(0,2),keep=sel;
+ endWin();dropRest(w,two);handleDown(two[0],true);handleDown(two[1],true);activeTouch=null;sel=keep;mark();replay(w,two.map(e=>e.pointerId))}
+function resolveTap(){const w=win,n=w.pts.length;endWin();dropRest(w,[]);
+ if(n===2)say(undo()?'↶ Undo':'Tiada apa untuk undo');else if(n===3)say(redo()?'↷ Redo':'Tiada apa untuk redo')}
+function evaluate(){const w=win,pts=w.pts,d=pts.map(e=>w.moved.get(e.pointerId)||0).sort((a,b)=>b-a);
+ if(pts.every(e=>w.ups.has(e.pointerId))){const sz=pts.map(known).filter(Boolean),similar=!sz.length||Math.max(...sz)/Math.min(...sz)<=1.6;
+  if(d[0]<16&&similar&&pts.length<=3&&Date.now()-w.t0<450)return resolveTap();return resolvePen(true)}
+ if(d[0]>=14){if(d[1]>=4)resolvePinch();else resolvePen(true)}}
+function lock(){const w=win;if(!w)return;w.locked=true;const pts=w.list.filter(e=>!isPalm(e));for(const e of w.list)if(!pts.includes(e)&&!w.ups.has(e.pointerId))ignored.add(e.pointerId);
+ if(!pts.length){rejects++;warn();return endWin()}
+ w.pts=pts;if(pts.length===1||!gest)resolvePen(false);else evaluate()}
+cv.onpointerdown=e=>{
+ if(win){if(!win.locked){win.list.push(e);win.start.set(e.pointerId,[e.clientX,e.clientY])}else ignored.add(e.pointerId);return}
+ if(!wantsWindow(e))return handleDown(e);
+ win={list:[e],q:[],t0:Date.now(),start:new Map([[e.pointerId,[e.clientX,e.clientY]]]),moved:new Map(),ups:new Set(),locked:false};
+ win.lock=setTimeout(lock,gest?70:40);win.tmo=setTimeout(()=>{if(win&&win.locked)resolvePen(false)},320)};
+cv.onpointermove=e=>{if(ignored.has(e.pointerId))return;
+ if(sameId(e)){const s=win.start.get(e.pointerId);win.q.push({t:'move',e});win.moved.set(e.pointerId,Math.max(win.moved.get(e.pointerId)||0,Math.hypot(e.clientX-s[0],e.clientY-s[1])));if(win.locked&&win.pts&&win.pts.length>1)evaluate();return}
+ handleMove(e)};
+cv.onpointerup=cv.onpointercancel=e=>{
+ if(sameId(e)){if(ignored.delete(e.pointerId))return;win.q.push({t:'up',e});win.ups.add(e.pointerId);if(win.locked&&win.pts&&win.pts.length>1)evaluate();return}
+ handleUp(e)};
 cv.ondblclick=e=>{if(tool!=='select'||readOnly)return;const[x,y]=world(e),id=hit(x,y),it=items.get(id);if(!it)return;if(it.t==='code')codePanel(id);else if(it.t==='text'||it.t==='note'||SHAPES.includes(it.t))openText(it.x,it.y,it.t,id)};
 cv.addEventListener('wheel',e=>{e.preventDefault();if(e.ctrlKey||e.metaKey)zoom(view.z*Math.exp(-e.deltaY*.01),e.clientX,e.clientY);else{view.x-=e.deltaX;view.y-=e.deltaY;draw()}},{passive:false});
 
@@ -558,7 +676,34 @@ function openText(x,y,t,id){editing={x,y,t,id};ed.value=items.get(id)?.s||'';ed.
 function commitText(){if(!editing)return;const q=editing;editing=null;ed.hidden=true;const s=ed.value.trim(),old=items.get(q.id);if(old){if(!s&&(old.t==='text'||old.t==='note'))remove(q.id);else put(q.id,{...old,s});return}if(!s)return;put(rid(),q.t==='note'?{t:'note',x:q.x,y:q.y,w:200,h:150,s,o:Date.now()}:{t:'text',x:q.x,y:q.y,s,c:color,o:Date.now()})}
 ed.onblur=commitText;
 ed.onkeydown=e=>{if(e.key==='Escape'||(e.key==='Enter'&&(e.ctrlKey||e.metaKey)))commitText()};
-addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();undo()}else if((e.key==='Delete'||e.key==='Backspace')&&sel){e.preventDefault();remove(sel);sel=null;mark()}});
+const KEYS=[['V','Pilih','select'],['H','Gerak papan','hand'],['K','Laser pointer','laser'],['P','Pen','pen'],['M','Highlight','marker'],['E','Pemadam','erase'],['L','Garisan','line'],['A','Anak panah','arrow'],['T','Teks','text'],['N','Nota lekat','note'],['R','Segi empat','rect'],['O','Bulatan','ellipse']];
+const KEYMAP=Object.fromEntries(KEYS.map(([k,,t])=>[k.toLowerCase(),t]));
+const OTHER=[['1 – 7','Tukar warna'],['[  ]','Garisan halus / tebal'],['+  −','Zum masuk / keluar'],['0','Muat semua'],['Space (tahan)','Gerak papan sementara'],['Anak panah','Alih item dipilih (Shift = jauh)'],['Ctrl + D','Salin item dipilih'],['Ctrl + Z','Undo'],['Ctrl + Y','Redo'],['Cubit 2 jari','Zum masuk / keluar'],['Ketuk 2 jari','Undo'],['Ketuk 3 jari','Redo'],['Delete','Buang item dipilih'],['Ctrl + S','Eksport PDF / PNG'],['Ctrl + K','Kalkulator'],['Esc','Batal / tutup panel'],['?','Papan pintasan ini']];
+function kbdHelp(){openPanel('kbd','Pintasan papan kekunci',h('div',{className:'grid'},...[...KEYS.map(([k,n])=>[k,n]),...OTHER].map(([k,n])=>h('div',{className:'stu'},h('b',{style:'min-width:92px'},k),h('span',{},n)))),h('p',{className:'hint'},'Pintasan tidak aktif semasa anda menaip dalam kotak teks.'))}
+let spaceFrom=null;
+addEventListener('keydown',e=>{
+ if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||!$('join').hidden)return;
+ const k=e.key,low=k.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+ if(mod){
+  if(low==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(low==='y'){e.preventDefault();redo()}
+  else if(low==='s'){e.preventDefault();panel==='export'?closePanel():exportPanel()}
+  else if(low==='k'){e.preventDefault();panel==='calc'?closePanel():calcPanel()}
+  else if(low==='d'&&sel&&!readOnly){e.preventDefault();const it=items.get(sel);if(it&&it.t!=='image'){const id=rid();put(id,shift({...it,o:Date.now()},30,30));sel=id;mark()}}
+  return}
+ if(e.altKey)return;
+ if(k==='Delete'||k==='Backspace'){if(sel){e.preventDefault();remove(sel);sel=null;mark()}}
+ else if(k==='Escape'){if(!fly.hidden)closeFly();else if(panel)closePanel();else if(compass){compass=null;draw()}else{sel=null;mark()}}
+ else if(k==='?'){panel==='kbd'?closePanel():kbdHelp()}
+ else if(k===' '){e.preventDefault();if(spaceFrom===null&&tool!=='hand'){spaceFrom=tool;setTool('hand')}}
+ else if(k==='+'||k==='='){zoom(view.z*1.25,cv.clientWidth/2,cv.clientHeight/2)}
+ else if(k==='-'||k==='_'){zoom(view.z/1.25,cv.clientWidth/2,cv.clientHeight/2)}
+ else if(k==='0')fit();
+ else if(/^[1-7]$/.test(k)){color=COLORS[k-1][0];const it=items.get(sel);if(it&&it.c)put(sel,{...it,c:color});mark()}
+ else if(k==='['||k===']'){size=k===']'?Math.min(9,size+(size<4?2:5)):Math.max(2,size-(size>4?5:2));sizeB.style.fontSize=(8+size*2)+'px';say('Tebal garisan: '+size)}
+ else if(k.startsWith('Arrow')&&sel&&!readOnly){e.preventDefault();const it=items.get(sel),d=e.shiftKey?40:5;if(it)put(sel,shift(it,k==='ArrowLeft'?-d:k==='ArrowRight'?d:0,k==='ArrowUp'?-d:k==='ArrowDown'?d:0))}
+ else if(KEYMAP[low]&&!e.shiftKey){closePanel();setTool(KEYMAP[low])}
+});
+addEventListener('keyup',e=>{if(e.key===' '&&spaceFrom!==null){setTool(spaceFrom);spaceFrom=null}});
 
 /* ---------- view and export ---------- */
 function extent(){const b=sorted().map(([,i])=>bounds(i));if(!b.length)return null;const x=Math.min(...b.map(v=>v[0])),y=Math.min(...b.map(v=>v[1]));return[x,y,Math.max(...b.map(v=>v[0]+v[2]))-x,Math.max(...b.map(v=>v[1]+v[3]))-y]}
