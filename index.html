@@ -265,7 +265,7 @@ async function claudeStore(room){
  const c=window.claude;if(!c?.use)return null;
  const db=await c.use('db');if(!db)return null;
  const user=await c.use('user');const lobby=await c.use('room');
- const pre=room==='utama'?'':'boards/'+room+'/';
+ const pre=room==='utama'?'':'/'+room+'/';
  const retry=async fn=>{for(let i=0;;i++){try{return await fn()}catch(e){if(i<4&&(e.code==='resource_exhausted'||e.code==='unavailable')){await sleep(600*(i+1));continue}throw e}}};
  return{kind:'claude',
   readOnly:!!user&&(await user.can('data.write'))===false,
@@ -998,7 +998,7 @@ function renderHome(){const seq=++homeSeq,view2=ls.get('dale.homeview')==='list'
  for(const b of boards){const th=h('div',{className:'hthumb'},h('span',{className:'hint'},'…'));const nmEl=h('b',{},b.n);
   const acts=h('div',{className:'hact'},h('button',{className:'primary',onclick:()=>open(b)},'Open'),...(b.main?[]:[ib('⧉','Copy student link',()=>copy(linkFor(b))),ib('✎','Rename',()=>{const i=h('input',{value:b.n,maxLength:30});nmEl.replaceWith(i);i.focus();i.select();const done=()=>{const v=i.value.trim()||b.n;const l=students().map(x=>x.id===b.id?{...x,n:v}:x);ls.set('dale.students',JSON.stringify(l));renderHome()};i.onblur=done;i.onkeydown=e=>{if(e.key==='Enter')i.blur()}}),ib('trash','Remove from the list',e=>{const t=e.currentTarget;if(!t.dataset.sure){t.dataset.sure=1;t.style.background='#d33a4a';t.style.color='#fff';return say('Tap again to remove "'+b.n+'" from the list (its content stays in the database).')}ls.set('dale.students',JSON.stringify(students().filter(x=>x.id!==b.id)));renderHome()})]));
   const card=h('div',{className:'hcard',tabIndex:0,onclick:e=>{if(!e.target.closest('button,input'))open(b)}},th,h('div',{className:'hmeta'},nmEl,acts));card.dataset.n=b.n.toLowerCase();body.append(card);b.th=th}
- home.replaceChildren(h('div',{className:'hhead'},h('img',{src:logoEl.src,alt:'',width:34,height:34}),h('b',{className:'hbrand'},'DALEBoards'),h('span',{className:'hint'},'Boards'),h('span',{className:'hsp'}),search,tgl('grid','Grid with previews','▦'),tgl('list','List','☰')),h('div',{className:'hnew'},nm,h('button',{className:'primary',onclick:add},'＋ New board')),body);
+ home.replaceChildren(h('div',{className:'hhead'},h('img',{src:logoEl.src,alt:'',width:34,height:34}),h('b',{className:'hbrand'},'DALEBoards'),h('span',{className:'hint'},'Virtual Whiteboard'),h('span',{className:'hsp'}),search,tgl('grid','Grid with previews','▦'),tgl('list','List','☰')),h('div',{className:'hnew'},nm,h('button',{className:'primary',onclick:add},'＋ New board')),body);
  (async()=>{for(const b of boards){if(seq!==homeSeq)return;const m=await peekItems(b.id);if(seq!==homeSeq)return;if(!m){b.th.replaceChildren(h('span',{className:'hint'},mode==='p2p'?'No preview in P2P mode':'No preview'));continue}
    const[c,n]=thumbCanvas(m,view2==='list'?112:300,view2==='list'?72:190);b.th.replaceChildren(n?c:h('span',{className:'hint'},'Empty board'))}})()}
 
