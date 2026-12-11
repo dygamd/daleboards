@@ -1,7 +1,7 @@
 {
- "name": "DALE EduHub Whiteboard",
- "short_name": "DALE Board",
- "description": "Papan putih kolaboratif DALE EduHub",
+ "name": "DALEBoards",
+ "short_name": "DALEBoards",
+ "description": "Collaborative whiteboard by DALE EduHub",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",

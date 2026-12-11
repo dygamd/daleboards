@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#7d55b5">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="DALE Board">
+<meta name="apple-mobile-web-app-title" content="DALEBoards">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>body{margin:0}[hidden]{display:none!important}</style>
 <title>DALEBoards</title>
@@ -245,6 +245,27 @@ function firebaseStore(url,room){
    addEventListener('pagehide',bye);
    return()=>{es.close();clearInterval(tick);removeEventListener('pagehide',bye);bye()}}}}
 
+/* DALE Cloud: Cloudflare D1 through /api/db (same origin as the site). Polls for changes; works while the tutor is offline. */
+function cfStore(room){
+ const api=(p,o)=>fetch('/api/db/'+p,o).then(r=>{if(!r.ok)throw{code:'unavailable'};return r.json()});
+ const post=(p,b)=>api(p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+ let lastP=0,lastS='';
+ return{kind:'cf',
+  put:(id,v)=>post('put',{room,id,v:v||null}),
+  putFile:(k,d)=>post('file',{room,k,d}),
+  getFile:k=>api('file?room='+encodeURIComponent(room)+'&k='+encodeURIComponent(k)).then(r=>r.d),
+  presence:p=>{const s=JSON.stringify(p),n=Date.now();if(s===lastS&&n-lastP<8000)return;if(n-lastP<2500)return;lastP=n;lastS=s;post('presence',{room,pid:PID,v:p}).catch(()=>{})},
+  sub(onItems,onPeers,onState){let since=0,tree=new Map(),stop=false,t=0,fails=0,first=true,livePeers=0;
+   const poll=async()=>{if(stop)return;try{const r=await api('sync?room='+encodeURIComponent(room)+'&since='+Math.max(0,since-3000));
+     for(const[id,v,ts]of r.items){since=Math.max(since,ts);if(v==null)tree.delete(id);else try{tree.set(id,JSON.parse(v))}catch(_){}}
+     if(r.items.length||first){first=false;onItems(new Map(tree))}
+     livePeers=r.peers.filter(([pid])=>pid!==PID).length;onPeers(r.peers.filter(([pid])=>pid!==PID).map(([,v])=>{try{return JSON.parse(v)}catch(_){return null}}).filter(Boolean));onState('live');fails=0}
+    catch(e){fails++;if(fails>2)onState('retry')}
+    if(!stop)t=setTimeout(poll,document.hidden?10000:livePeers?1500:4000)};
+   poll();
+   const bye=()=>{try{navigator.sendBeacon('/api/db/bye',new Blob([JSON.stringify({room,pid:PID})],{type:'application/json'}))}catch(_){}};addEventListener('pagehide',bye);
+   return()=>{stop=true;clearTimeout(t);removeEventListener('pagehide',bye);bye()}}}}
+
 function localStore(room){
  let dbp;const open=()=>dbp??=new Promise((ok,no)=>{const r=indexedDB.open('dale-board',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
  const mem=new Map();
@@ -265,7 +286,7 @@ async function claudeStore(room){
  const c=window.claude;if(!c?.use)return null;
  const db=await c.use('db');if(!db)return null;
  const user=await c.use('user');const lobby=await c.use('room');
- const pre=room==='utama'?'':'/'+room+'/';
+ const pre=room==='utama'?'':'boards/'+room+'/';
  const retry=async fn=>{for(let i=0;;i++){try{return await fn()}catch(e){if(i<4&&(e.code==='resource_exhausted'||e.code==='unavailable')){await sleep(600*(i+1));continue}throw e}}};
  return{kind:'claude',
   readOnly:!!user&&(await user.can('data.write'))===false,
@@ -500,10 +521,11 @@ function jpPanel(){
  openPanel('jp','日本語',h('div',{className:'row'},h('button',{'aria-pressed':!kata,onclick:()=>{kata=false;jpPanel()}},'ひらがな'),h('button',{'aria-pressed':kata,onclick:()=>{kata=true;jpPanel()}},'カタカナ')),h('div',{className:'row'},box),prev,h('div',{className:'row'},h('button',{title:'Hear pronunciation',onclick:()=>prev.textContent&&speak(prev.textContent)},'🔊'),h('button',{title:'Put on the board',onclick:()=>prev.textContent&&place({t:'text',x:centre()[0],y:centre()[1],s:prev.textContent,c:color,f:48})},'⤵'),h('button',{title:'Practise writing on genkō yōshi paper',onclick:()=>{put(bgId(),{t:'bg',k:'genko',o:0},true);setTool('pen');closePanel()}},'✍')),chart)}
 
 /* ---------- students: one link each ---------- */
-let room='utama',nameHint='',dbUrl='',mode='fb';
+let room='utama',nameHint='',dbUrl='',mode='fb',cloudOK=false;
+async function detectCloud(){if(location.protocol==='file:'||window.claude?.use)return;try{const r=await fetch('/api/db/ping',{cache:'no-store'});cloudOK=!!(await r.json()).ok}catch(e){cloudOK=false}}
 const students=()=>{try{return JSON.parse(ls.get('dale.students'))||[]}catch(e){return[]}};
 function parseHash(){const s=location.hash.slice(1),q=new URLSearchParams(s.includes('=')?s:'');room=(s.includes('=')?q.get('r'):s)||'utama';room=room.replace(/[^\w-]/g,'').slice(0,60)||'utama';nameHint=(q.get('n')||'').slice(0,30);
- const u=q.get('db');if(q.get('m')==='p2p'){mode='p2p';dbUrl=''}else if(validDb(u)){mode='fb';dbUrl=u}else{mode=ls.get('dale.mode')==='p2p'?'p2p':'fb';dbUrl=mode==='fb'&&validDb(ls.get('dale.db'))?ls.get('dale.db'):''}}
+ const u=q.get('db');if(q.get('m')==='p2p'){mode='p2p';dbUrl=''}else if(validDb(u)){mode='fb';dbUrl=u}else{const pm=ls.get('dale.mode');mode=pm==='p2p'?'p2p':pm==='cf'&&cloudOK?'cf':pm==='fb'?'fb':cloudOK?'cf':'fb';dbUrl=mode==='fb'&&validDb(ls.get('dale.db'))?ls.get('dale.db'):''}}
 const linkFor=s=>{const q=new URLSearchParams({r:s.id,n:s.n});if(mode==='p2p')q.set('m','p2p');else if(dbUrl)q.set('db',dbUrl);return location.href.split('#')[0]+'#'+q};
 function go(s){const inClaude=store?.kind==='claude';location.hash=inClaude?s.id:new URL(linkFor(s)).hash}
 function copy(t){if(location.protocol==='file:')return say('Upload this file to a website first (for example Netlify), then copy the link.',true);if(mode==='fb'&&!dbUrl)return say('Connect a Firebase URL first, or choose No database.',true);const fail=()=>openPanel('link','Copy link',h('textarea',{rows:5,value:t,readOnly:true,onfocus:e=>e.target.select()}));navigator.clipboard?navigator.clipboard.writeText(t).then(()=>say('Link copied.'),fail):fail()}
@@ -517,8 +539,8 @@ function studentsPanel(){
  const url=h('input',{placeholder:'https://….firebasedatabase.app',value:dbUrl||ls.get('dale.db')||'','aria-label':'Firebase URL'});
  const saveUrl=()=>{const u=url.value.trim();if(u&&!validDb(u))return say('Invalid URL. Copy the Realtime Database URL from Firebase.');ls.set('dale.db',u);dbUrl=u;connect().then(studentsPanel)};
  const pick=m=>{ls.set('dale.mode',m);mode=m;dbUrl=m==='fb'&&validDb(ls.get('dale.db'))?ls.get('dale.db'):'';connect().then(studentsPanel)};
- const online=[h('p',{},h('b',{},'Connection method')),h('div',{className:'row'},h('button',{'aria-pressed':mode==='fb',onclick:()=>pick('fb')},'☁ Firebase'),h('button',{'aria-pressed':mode==='p2p',onclick:()=>pick('p2p')},'⇄ No database')),
-  ...(mode==='fb'?[h('div',{className:'row'},url,h('button',{className:'primary',title:'Save URL',onclick:saveUrl},'✓')),h('p',{className:'hint'},dbUrl?'URL saved. Students join without logging in and the board stays even when the teacher is offline.':'Paste the Realtime Database URL. Until then, the board is only saved in this browser.')]
+ const online=[h('p',{},h('b',{},'Connection method')),h('div',{className:'row'},...(cloudOK?[h('button',{'aria-pressed':mode==='cf',onclick:()=>pick('cf')},'☁ DALE Cloud')]:[]),h('button',{'aria-pressed':mode==='fb',onclick:()=>pick('fb')},'☁ Firebase'),h('button',{'aria-pressed':mode==='p2p',onclick:()=>pick('p2p')},'⇄ No database')),
+  ...(mode==='cf'?[h('p',{className:'hint'},'DALE Cloud is on. Boards are saved on your own Cloudflare site, so students can open their link any time, even when you are offline. Nothing else to set up.')]:mode==='fb'?[h('div',{className:'row'},url,h('button',{className:'primary',title:'Save URL',onclick:saveUrl},'✓')),h('p',{className:'hint'},dbUrl?'URL saved. Students join without logging in and the board stays even when the teacher is offline.':'Paste the Realtime Database URL. Until then, the board is only saved in this browser.')]
    :[h('p',{className:'hint'},'No database setup. Open the student board (→) and keep this tab open during class. The board is saved in this browser. For several students at once, open each board in a separate tab.')]),
   h('p',{className:'hint'},'After changing the connection method, copy the student links again. Board content is not moved between the two methods.')];
  const here=room!=='utama'&&!students().some(x=>x.id===room)&&!inClaude;
@@ -566,7 +588,7 @@ let gen=0;
 async function connect(){const my=++gen;unsub?.();unsub=null;store=null;items.clear();pending.clear();chain.clear();imgs.clear();mine.length=0;redoStack.length=0;peers=[];sel=null;multi=[];renaming=null;callN=0;callB.setAttribute('aria-pressed',false);autoF.clear();curLayer='a';following=null;callSeen.clear();views.clear();status='…';title();draw();
  let st=null;const isHost=students().some(x=>x.id===room);
  if(!window.claude?.use&&mode==='p2p'&&(room!=='utama')){try{if(!window.Peer)await loadScript('https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js');st=p2pStore(room,isHost)}catch(e){if(my!==gen)return;status='🔴';title();return say('The connection module failed to load. Check your internet and reload.',true)}}
- else if(dbUrl)st=firebaseStore(dbUrl,room);
+ else if(mode==='cf'&&cloudOK)st=cfStore(room);else if(dbUrl)st=firebaseStore(dbUrl,room);
  if(!st)st=await claudeStore(room)||localStore(room);if(my!==gen)return;
  store=st;readOnly=!!st.readOnly;addB.disabled=impB.disabled=readOnly;if(readOnly){say('You can only view this board.',true);setTool('hand')}
  let first=true,loaded=false;unread.clear();
@@ -973,6 +995,7 @@ let homeSeq=0;
 const homeOn=()=>owner&&!location.hash.slice(1);
 async function peekItems(id){const m=new Map();
  try{if(window.claude?.use&&!dbUrl){const db=await window.claude.use('db');if(!db)return null;const pre=id==='utama'?'':'boards/'+id+'/',s=await db.collection(pre+'items').limit(400).get();s.docs.forEach(d=>m.set(d.id,d.data()));return m}
+  if(mode==='cf'&&cloudOK){const r=await (await fetch('/api/db/sync?room='+encodeURIComponent(id)+'&since=0')).json();for(const[k,v]of r.items)if(v!=null)m.set(k,JSON.parse(v));return m}
   if(dbUrl&&mode==='fb'){const r=await fetch(dbUrl.replace(/\/$/,'')+'/rooms/'+encodeURIComponent(id)+'/live/items.json');if(!r.ok)return null;const o=await r.json();for(const k in o||{})m.set(k,o[k]);return m}
   if(mode==='p2p')return null;
   return await new Promise(ok=>{const st=localStore(id);let un=null;const t=setTimeout(()=>{un?.();ok(null)},4000);un=st.sub(mm=>{clearTimeout(t);try{un?.()}catch(_){}ok(mm)},()=>{},()=>{})})}
@@ -1300,7 +1323,7 @@ function fit(){stopFollow();const e=extent();if(!e){view={x:0,y:0,z:1};return dr
 addEventListener('resize',draw);
 addEventListener('hashchange',()=>{commitText();closePanel();parseHash();myName='';view={x:0,y:0,z:1};if(homeOn()){showHome();return}hideHome();askName();connect()});
 document.fonts?.ready.then(draw);
-parseHash();computeRole();setTool('pen');if(homeOn())showHome();else{askName();connect()}
+detectCloud().finally(()=>{parseHash();computeRole();setTool('pen');if(homeOn())showHome();else{askName();connect()}})
 
 miniUI();
 </script>
